@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kasir Seblak — POS System</title>
+
+  <!-- =====================================================
+       STRUKTUR FOLDER PROJECT
+       =====================================================
+       kasir-seblak/
+       │
+       ├── index.html                  ← file ini (entry point)
+       │
+       ├── assets/
+       │   ├── css/
+       │   │   ├── style.css           ← custom styles (override Bootstrap)
+       │   │   └── print.css           ← style khusus cetak struk
+       │   │
+       │   ├── js/
+       │   │   ├── app.js              ← logic utama (init, router halaman)
+       │   │   ├── menu.js             ← manajemen data menu & CRUD
+       │   │   ├── cart.js             ← logic keranjang belanja
+       │   │   ├── payment.js          ← logic pembayaran (QRIS, tunai)
+       │   │   ├── hutang.js           ← manajemen tab / bayar nanti
+       │   │   ├── riwayat.js          ← riwayat transaksi & laporan
+       │   │   └── storage.js          ← wrapper localStorage / API calls
+       │   │
+       │   └── img/
+       │       ├── logo.png            ← logo toko
+       │       └── qris-placeholder.png← contoh QR statis (opsional)
+       │
+       ├── pages/                      ← jika nanti pakai SPA router
+       │   ├── kasir.html
+       │   ├── hutang.html
+       │   └── riwayat.html
+       │
+       └── README.md
+
+       =====================================================
+       API / LIBRARY YANG DIPAKAI
+       =====================================================
+       1. Bootstrap 5.3       → UI framework utama (grid, komponen, modal)
+       2. Bootstrap Icons 1.11→ ikon-ikon UI
+       3. SweetAlert2         → popup konfirmasi & alert yang bagus
+       4. Chart.js            → grafik omzet harian di halaman Riwayat
+       5. Axios               → HTTP client (siap untuk integrasi backend)
+       6. localStorage API    → simpan data menu, transaksi, hutang offline
+       7. (Opsional) Midtrans / Xendit → payment gateway QRIS dinamis
+       8. (Opsional) PrintJS  → cetak struk tanpa buka dialog bawaan browser
+
+  ===================================================== -->
+
+  <!-- ── BOOTSTRAP 5.3 CSS ─────────────────────────── -->
+  <link
+    href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+    rel="stylesheet"
+    integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"
+    crossorigin="anonymous"
+  />
+
+  <!-- ── BOOTSTRAP ICONS 1.11 ──────────────────────── -->
+  <link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
+  />
+
+  <!-- ── GOOGLE FONTS ───────────────────────────────── -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Syne:wght@700;800&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- ── CUSTOM CSS ─────────────────────────────────── -->
+  <link rel="stylesheet" href="assets/css/style.css" />
+
+  <style>
+    /* ── QUICK TOKENS (akan dipindah ke style.css nanti) ── */
+    :root {
+      --brand:        #D85A30;
+      --brand-dark:   #993C1D;
+      --brand-light:  #FAECE7;
+      --brand-mid:    #F0997B;
+      --success-soft: #E1F5EE;
+      --warn-soft:    #FAEEDA;
+      --font-head:    'Syne', sans-serif;
+      --font-body:    'Plus Jakarta Sans', sans-serif;
+    }
+    body            { font-family: var(--font-body); background: #FDF8F5; color: #2C1A10; }
+    h1,h2,h3,.brand { font-family: var(--font-head); }
+
+    /* ── NAVBAR ───────────────────────────────────────── */
+    .navbar          { background: var(--brand) !important; }
+    .navbar-brand    { font-size: 1.2rem; font-weight: 800; letter-spacing: -.3px; color: #fff !important; }
+    .navbar .nav-link{ color: rgba(255,255,255,.75) !important; font-weight: 600; font-size: .875rem; }
+    .navbar .nav-link.active,
+    .navbar .nav-link:hover { color: #fff !important; background: rgba(255,255,255,.18); border-radius: 8px; }
+    .badge-tab       { font-size: 10px; vertical-align: middle; }
+
+    /* ── SIDEBAR KIRI (Menu) ──────────────────────────── */
+    .section-label  { font-size: .7rem; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: #B8967E; }
+
+    /* ── CARD MENU ────────────────────────────────────── */
+    .menu-card      { border: 1.5px solid #EDD5C5; border-radius: 14px; cursor: pointer; transition: all .18s; }
+    .menu-card:hover{ border-color: var(--brand); box-shadow: 0 4px 20px rgba(180,80,20,.13); transform: translateY(-2px); }
+    .menu-card .price{ color: var(--brand); font-weight: 700; font-size: .875rem; }
+    .menu-card .qty-badge {
+      width: 22px; height: 22px; font-size: 11px; font-weight: 700;
+      background: var(--brand); color: #fff; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+    }
+
+    /* ── CART ─────────────────────────────────────────── */
+    .cart-panel      { border: 1.5px solid #EDD5C5; border-radius: 14px; background: #fff; height: calc(100vh - 80px); display: flex; flex-direction: column; position: sticky; top: 72px; }
+    .cart-body       { flex: 1; overflow-y: auto; }
+    .cart-item       { border-bottom: 1px solid #F5E4D8; }
+    .cart-total-row  { font-family: var(--font-head); font-size: 1.25rem; color: var(--brand); }
+    .qty-btn         { width: 26px; height: 26px; border-radius: 7px; border: 1.5px solid #EDD5C5; background: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all .15s; }
+    .qty-btn:hover   { border-color: var(--brand); background: var(--brand-light); color: var(--brand); }
+
+    /* ── PAYMENT METHOD PILLS ─────────────────────────── */
+    .pay-pill        { border: 1.5px solid #EDD5C5; border-radius: 10px; cursor: pointer; transition: all .15s; font-size: .8rem; font-weight: 600; color: #7A5A48; }
+    .pay-pill:hover,
+    .pay-pill.active { border-color: var(--brand); background: var(--brand-light); color: var(--brand-dark); }
+
+    /* ── BUTTONS ──────────────────────────────────────── */
+    .btn-brand       { background: var(--brand); border-color: var(--brand); color: #fff; font-family: var(--font-head); font-weight: 800; }
+    .btn-brand:hover { background: var(--brand-dark); border-color: var(--brand-dark); color: #fff; }
+    .btn-brand:disabled { opacity: .45; }
+    .btn-outline-brand { border-color: var(--brand); color: var(--brand); font-weight: 600; font-size: .875rem; }
+    .btn-outline-brand:hover { background: var(--brand-light); border-color: var(--brand); color: var(--brand-dark); }
+
+    /* ── QRIS DISPLAY ─────────────────────────────────── */
+    .qris-box {
+      background: var(--brand-light); border: 2px dashed var(--brand-mid);
+      border-radius: 14px; text-align: center;
+    }
+    .qris-amount { font-family: var(--font-head); font-size: 2.5rem; font-weight: 800; color: var(--brand); line-height: 1; }
+
+    /* ── HUTANG CARDS ─────────────────────────────────── */
+    .hutang-card    { border: 1.5px solid #EDD5C5; border-radius: 14px; background: #fff; }
+    .avatar-circle  {
+      width: 44px; height: 44px; border-radius: 12px;
+      background: var(--warn-soft); color: #BA7517;
+      font-family: var(--font-head); font-weight: 800; font-size: 1rem;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+
+    /* ── RIWAYAT ──────────────────────────────────────── */
+    .history-icon   {
+      width: 40px; height: 40px; border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.1rem; flex-shrink: 0;
+    }
+    .history-icon.qris  { background: var(--brand-light); color: var(--brand); }
+    .history-icon.tunai { background: var(--success-soft); color: #0F6E56; }
+
+    /* ── TOAST ────────────────────────────────────────── */
+    .toast-container { z-index: 1100; }
+
+    /* ── STAT CARDS ───────────────────────────────────── */
+    .stat-card      { border: 1.5px solid #EDD5C5; border-radius: 14px; background: #fff; }
+    .stat-val       { font-family: var(--font-head); font-size: 1.4rem; font-weight: 800; }
+
+    /* scrollbar halus */
+    .cart-body::-webkit-scrollbar { width: 4px; }
+    .cart-body::-webkit-scrollbar-thumb { background: #EDD5C5; border-radius: 4px; }
+  </style>
+</head>
+<body>
+
+  <!-- ╔══════════════════════════════════════════════════╗
+       ║  NAVBAR                                          ║
+       ╚══════════════════════════════════════════════════╝ -->
+  <nav class="navbar navbar-expand-md sticky-top shadow-sm">
+    <div class="container-fluid px-3">
+
+      <!-- Brand -->
+      <a class="navbar-brand d-flex align-items-center gap-2" href="#">
+        <span class="d-flex align-items-center justify-content-center rounded-2"
+              style="width:32px;height:32px;background:rgba(255,255,255,.2);font-size:18px;">🍲</span>
+        Kasir Seblak
+      </a>
+
+      <button class="navbar-toggler border-0" type="button"
+              data-bs-toggle="collapse" data-bs-target="#mainNav">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+
+      <div class="collapse navbar-collapse" id="mainNav">
+        <ul class="navbar-nav ms-auto gap-1">
+          <li class="nav-item">
+            <a class="nav-link active rounded-2 px-3 py-1" href="#" data-page="kasir">
+              <i class="bi bi-cart3 me-1"></i>Kasir
+            </a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link rounded-2 px-3 py-1" href="#" data-page="hutang">
+              <i class="bi bi-clock-history me-1"></i>Hutang
+              <span class="badge rounded-pill bg-warning text-dark badge-tab ms-1" id="badge-hutang" style="display:none;">0</span>
+            </a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link rounded-2 px-3 py-1" href="#" data-page="riwayat">
+              <i class="bi bi-journal-text me-1"></i>Riwayat
+            </a>
+          </li>
+        </ul>
+      </div>
+
+    </div>
+  </nav>
+
+  <!-- ╔══════════════════════════════════════════════════╗
+       ║  TOAST NOTIFICATION                              ║
+       ╚══════════════════════════════════════════════════╝ -->
+  <div class="toast-container position-fixed bottom-0 start-50 translate-middle-x p-3">
+    <div id="app-toast" class="toast align-items-center text-bg-dark border-0" role="alert">
+      <div class="d-flex">
+        <div class="toast-body fw-semibold" id="toast-msg">Berhasil!</div>
+        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ╔══════════════════════════════════════════════════╗
+       ║  MAIN CONTENT                                    ║
+       ╚══════════════════════════════════════════════════╝ -->
+  <div class="container-fluid px-3 py-3" style="max-width:1280px;margin:auto;">
+
+    <!-- ══════════════ PAGE: KASIR ══════════════ -->
+    <div id="page-kasir" class="app-page">
+      <div class="row g-3">
+
+        <!-- ── Kolom Kiri: Menu ── -->
+        <div class="col-md-7 col-lg-8">
+
+          <!-- Header menu -->
+          <div class="d-flex align-items-center justify-content-between mb-3">
+            <span class="section-label">Menu Tersedia</span>
+            <button class="btn btn-outline-brand btn-sm rounded-pill"
+                    data-bs-toggle="modal" data-bs-target="#modalTambahMenu">
+              <i class="bi bi-plus-lg me-1"></i>Tambah Menu
+            </button>
+          </div>
+
+          <!-- Grid menu — diisi oleh menu.js -->
+          <div class="row g-2" id="menu-grid">
+
+            <!-- ─── CONTOH CARD MENU (template, nanti dirender JS) ─── -->
+            <div class="col-6 col-sm-4 col-lg-3">
+              <div class="menu-card p-3 bg-white h-100 position-relative">
+                <div class="fs-2 mb-2">🍲</div>
+                <div class="fw-semibold" style="font-size:.875rem;">Seblak Original</div>
+                <div class="price mt-1">Rp 15.000</div>
+                <!-- Qty badge (muncul jika item sudah di keranjang) -->
+                <div class="qty-badge position-absolute top-0 end-0 m-2" style="display:none;">0</div>
+                <!-- Tombol tambah -->
+                <button class="btn btn-brand btn-sm rounded-2 position-absolute bottom-0 end-0 m-2 p-1 lh-1"
+                        style="width:28px;height:28px;">
+                  <i class="bi bi-plus-lg" style="font-size:14px;"></i>
+                </button>
+              </div>
+            </div>
+            <!-- ─── END CONTOH ─── -->
+
+          </div>
+        </div>
+
+        <!-- ── Kolom Kanan: Keranjang ── -->
+        <div class="col-md-5 col-lg-4">
+          <div class="cart-panel p-0">
+
+            <!-- Header keranjang -->
+            <div class="d-flex align-items-center justify-content-between p-3 border-bottom" style="border-color:#EDD5C5 !important;">
+              <span class="fw-bold" style="font-family:var(--font-head);">Pesanan</span>
+              <span class="badge rounded-pill" style="background:var(--brand-light);color:var(--brand-dark);font-size:11px;" id="cart-count">0 item</span>
+            </div>
+
+            <!-- Item keranjang — diisi cart.js -->
+            <div class="cart-body p-3" id="cart-items">
+              <div class="text-center py-4 text-muted" style="font-size:.875rem;" id="cart-empty">
+                <i class="bi bi-bag-x fs-2 d-block mb-2 text-muted opacity-50"></i>
+                Belum ada pesanan
+              </div>
+
+              <!-- ─── CONTOH ITEM KERANJANG (template) ─── -->
+              <div class="cart-item pb-2 mb-2 d-flex align-items-center gap-2" style="display:none!important;">
+                <div class="flex-grow-1">
+                  <div class="fw-semibold" style="font-size:.8rem;">Seblak Original</div>
+                  <div class="text-muted" style="font-size:.75rem;">Rp 15.000</div>
+                </div>
+                <div class="d-flex align-items-center gap-1">
+                  <button class="qty-btn"><i class="bi bi-dash" style="font-size:12px;"></i></button>
+                  <span class="fw-bold" style="font-size:.875rem;min-width:16px;text-align:center;">1</span>
+                  <button class="qty-btn"><i class="bi bi-plus" style="font-size:12px;"></i></button>
+                </div>
+              </div>
+              <!-- ─── END CONTOH ─── -->
+            </div>
+
+            <!-- Input nama pelanggan -->
+            <div class="px-3 pb-2">
+              <label class="form-label mb-1" style="font-size:.75rem;font-weight:600;color:#7A5A48;">
+                Nama Pelanggan <span class="text-muted fw-normal">(opsional)</span>
+              </label>
+              <input type="text" class="form-control form-control-sm" id="customer-name"
+                     placeholder="Contoh: Budi, Meja 2…"
+                     style="border-color:#EDD5C5;background:#FDF8F5;" />
+            </div>
+
+            <!-- Subtotal & Total -->
+            <div class="px-3 pb-2 border-top pt-2" style="border-color:#EDD5C5 !important;">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <span style="font-size:.8rem;color:#7A5A48;">Subtotal</span>
+                <span class="fw-semibold" style="font-size:.9rem;" id="cart-subtotal">Rp 0</span>
+              </div>
+              <div class="d-flex justify-content-between align-items-center pt-2 border-top border-dashed" style="border-color:#EDD5C5 !important;">
+                <span class="fw-semibold">Total</span>
+                <span class="cart-total-row fw-bold" id="cart-total">Rp 0</span>
+              </div>
+            </div>
+
+            <!-- Pilih metode bayar -->
+            <div class="px-3 pb-2">
+              <div class="mb-1" style="font-size:.75rem;font-weight:600;color:#7A5A48;">Metode Bayar</div>
+              <div class="d-flex gap-2">
+                <div class="pay-pill flex-fill text-center py-2 active" id="pill-qris" onclick="selectPayMethod('qris')">
+                  <i class="bi bi-qr-code d-block mb-1"></i>QRIS
+                </div>
+                <div class="pay-pill flex-fill text-center py-2" id="pill-tunai" onclick="selectPayMethod('tunai')">
+                  <i class="bi bi-cash-coin d-block mb-1"></i>Tunai
+                </div>
+              </div>
+            </div>
+
+            <!-- Action buttons -->
+            <div class="px-3 pb-3 d-flex flex-column gap-2">
+              <button class="btn btn-brand w-100 rounded-2 py-2" id="btn-bayar" data-bs-toggle="modal" data-bs-target="#modalBayar">
+                <i class="bi bi-check-circle me-1"></i>Bayar Sekarang
+              </button>
+              <button class="btn btn-outline-secondary w-100 rounded-2 py-2 fw-semibold" style="font-size:.875rem;" onclick="simpanHutang()">
+                <i class="bi bi-clock me-1"></i>Simpan ke Hutang
+              </button>
+              <button class="btn btn-link text-danger w-100 py-1 fw-semibold" style="font-size:.8rem;" onclick="clearCart()">
+                <i class="bi bi-trash me-1"></i>Kosongkan Keranjang
+              </button>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- ══ END PAGE KASIR ══ -->
+
+
+    <!-- ══════════════ PAGE: HUTANG ══════════════ -->
+    <div id="page-hutang" class="app-page d-none">
+      <div class="d-flex align-items-center justify-content-between mb-3">
+        <span class="section-label">Daftar Hutang / Tab</span>
+        <span class="badge rounded-pill bg-warning text-dark" id="hutang-total-count">0 transaksi</span>
+      </div>
+
+      <!-- List hutang — diisi hutang.js -->
+      <div id="hutang-list">
+
+        <!-- ─── CONTOH CARD HUTANG (template) ─── -->
+        <div class="hutang-card p-3 mb-3 d-flex align-items-start gap-3">
+          <div class="avatar-circle">BD</div>
+          <div class="flex-grow-1">
+            <div class="fw-bold">Budi</div>
+            <div class="text-muted" style="font-size:.8rem;">Seblak Original x1, Seblak Komplit x2</div>
+            <div class="text-muted" style="font-size:.75rem;">12 Mei 2025 · 14:32</div>
+            <div class="d-flex gap-2 mt-2">
+              <button class="btn btn-sm btn-success rounded-2 fw-bold" style="font-size:.8rem;"
+                      data-bs-toggle="modal" data-bs-target="#modalLunasi">
+                <i class="bi bi-check-lg me-1"></i>Lunasi
+              </button>
+              <button class="btn btn-sm btn-outline-danger rounded-2 fw-bold" style="font-size:.8rem;">
+                <i class="bi bi-trash me-1"></i>Hapus
+              </button>
+            </div>
+          </div>
+          <div class="text-end">
+            <div class="fw-bold" style="font-family:var(--font-head);font-size:1.05rem;color:#BA7517;">Rp 45.000</div>
+            <span class="badge rounded-pill mt-1" style="background:var(--warn-soft);color:#BA7517;font-size:11px;">Belum Lunas</span>
+          </div>
+        </div>
+        <!-- ─── END CONTOH ─── -->
+
+      </div>
+
+      <!-- Empty state -->
+      <div id="hutang-empty" class="text-center py-5 text-muted d-none">
+        <i class="bi bi-clipboard-check fs-1 d-block mb-2 opacity-50"></i>
+        <div class="fw-semibold">Tidak ada hutang</div>
+        <div style="font-size:.85rem;">Semua transaksi sudah lunas 🎉</div>
+      </div>
+    </div>
+    <!-- ══ END PAGE HUTANG ══ -->
+
+
+    <!-- ══════════════ PAGE: RIWAYAT ══════════════ -->
+    <div id="page-riwayat" class="app-page d-none">
+
+      <!-- Stat cards -->
+      <div class="row g-3 mb-4">
+        <div class="col-4">
+          <div class="stat-card p-3 text-center">
+            <div class="text-muted mb-1" style="font-size:.7rem;font-weight:700;letter-spacing:.8px;text-transform:uppercase;">Omzet Hari Ini</div>
+            <div class="stat-val" style="color:var(--brand);" id="stat-omzet">Rp 0</div>
+          </div>
+        </div>
+        <div class="col-4">
+          <div class="stat-card p-3 text-center">
+            <div class="text-muted mb-1" style="font-size:.7rem;font-weight:700;letter-spacing:.8px;text-transform:uppercase;">Transaksi</div>
+            <div class="stat-val" id="stat-trx">0</div>
+          </div>
+        </div>
+        <div class="col-4">
+          <div class="stat-card p-3 text-center">
+            <div class="text-muted mb-1" style="font-size:.7rem;font-weight:700;letter-spacing:.8px;text-transform:uppercase;">Hutang Aktif</div>
+            <div class="stat-val" style="color:#BA7517;" id="stat-hutang">0</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Chart omzet — dirender Chart.js di riwayat.js -->
+      <div class="bg-white border rounded-3 p-3 mb-4" style="border-color:#EDD5C5 !important;">
+        <div class="fw-semibold mb-3" style="font-family:var(--font-head);font-size:.9rem;">Grafik Omzet 7 Hari Terakhir</div>
+        <canvas id="chart-omzet" height="90"></canvas>
+      </div>
+
+      <!-- Daftar transaksi -->
+      <div class="d-flex align-items-center justify-content-between mb-2">
+        <span class="section-label">Riwayat Transaksi</span>
+        <button class="btn btn-outline-secondary btn-sm rounded-pill fw-semibold" style="font-size:.75rem;" onclick="exportCSV()">
+          <i class="bi bi-download me-1"></i>Export CSV
+        </button>
+      </div>
+
+      <div id="riwayat-list">
+
+        <!-- ─── CONTOH ITEM RIWAYAT (template) ─── -->
+        <div class="bg-white border rounded-3 p-3 mb-2 d-flex align-items-center gap-3" style="border-color:#EDD5C5 !important;">
+          <div class="history-icon qris"><i class="bi bi-qr-code"></i></div>
+          <div class="flex-grow-1">
+            <div class="fw-semibold" style="font-size:.875rem;">Budi</div>
+            <div class="text-muted" style="font-size:.78rem;">Seblak Original x1, Seblak Komplit x2</div>
+            <div class="text-muted" style="font-size:.73rem;">12 Mei 2025 · 14:32</div>
+          </div>
+          <div class="text-end">
+            <div class="fw-bold" style="font-family:var(--font-head);font-size:1rem;">Rp 45.000</div>
+            <span class="badge rounded-pill mt-1" style="background:var(--brand-light);color:var(--brand-dark);font-size:11px;">QRIS</span>
+          </div>
+        </div>
+        <!-- ─── END CONTOH ─── -->
+
+      </div>
+
+      <div id="riwayat-empty" class="text-center py-5 text-muted d-none">
+        <i class="bi bi-journal-x fs-1 d-block mb-2 opacity-50"></i>
+        <div class="fw-semibold">Belum ada transaksi</div>
+      </div>
+    </div>
+    <!-- ══ END PAGE RIWAYAT ══ -->
+
+  </div>
+  <!-- END CONTAINER -->
+
+
+  <!-- ╔══════════════════════════════════════════════════╗
+       ║  MODAL: BAYAR SEKARANG                           ║
+       ╚══════════════════════════════════════════════════╝ -->
+  <div class="modal fade" id="modalBayar" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content border-0 rounded-4 shadow">
+
+        <div class="modal-header border-0 pb-0">
+          <div class="d-flex align-items-center gap-2">
+            <div class="rounded-3 d-flex align-items-center justify-content-center"
+                 style="width:40px;height:40px;background:var(--brand-light);font-size:20px;">💳</div>
+            <div>
+              <h5 class="modal-title mb-0" style="font-family:var(--font-head);">Konfirmasi Pembayaran</h5>
+              <div class="text-muted" style="font-size:.78rem;" id="modal-pay-subtitle">via QRIS</div>
+            </div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+
+        <div class="modal-body" id="modal-pay-body">
+          <!-- ── QRIS view (default) ── -->
+          <div id="view-qris">
+            <div class="qris-box p-4 mb-3">
+              <div class="text-uppercase fw-bold mb-2" style="font-size:.7rem;letter-spacing:1px;color:var(--brand-dark);">Total Tagihan</div>
+              <div class="qris-amount" id="qris-nominal">Rp 0</div>
+              <div class="text-muted mt-2" style="font-size:.8rem;line-height:1.5;">
+                Ketikkan nominal ini saat transfer / scan QRIS.<br>
+                <strong>Harus pas sesuai total.</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- ── TUNAI view (muncul jika pilih tunai) ── -->
+          <div id="view-tunai" style="display:none;">
+            <div class="mb-3">
+              <label class="form-label fw-semibold" style="font-size:.8rem;">Uang Diterima</label>
+              <input type="number" class="form-control" id="input-uang" placeholder="0"
+                     style="font-family:var(--font-head);font-size:1.2rem;font-weight:700;border-color:#EDD5C5;"
+                     oninput="hitungKembalian()" />
+            </div>
+            <div class="d-flex justify-content-between align-items-center p-3 rounded-3"
+                 style="background:var(--success-soft);">
+              <span class="fw-semibold" style="color:#0F6E56;font-size:.875rem;">Kembalian</span>
+              <span style="font-family:var(--font-head);font-size:1.3rem;font-weight:800;color:#0F6E56;" id="kembalian-val">Rp 0</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer border-0 pt-0 gap-2">
+          <button class="btn btn-outline-secondary rounded-2 fw-semibold flex-fill" data-bs-dismiss="modal">Batal</button>
+          <button class="btn btn-brand rounded-2 flex-fill" onclick="konfirmasiBayar()">
+            <i class="bi bi-check-circle me-1"></i>Konfirmasi Lunas
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ╔══════════════════════════════════════════════════╗
+       ║  MODAL: LUNASI HUTANG                            ║
+       ╚══════════════════════════════════════════════════╝ -->
+  <div class="modal fade" id="modalLunasi" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content border-0 rounded-4 shadow">
+
+        <div class="modal-header border-0 pb-0">
+          <div class="d-flex align-items-center gap-2">
+            <div class="rounded-3 d-flex align-items-center justify-content-center"
+                 style="width:40px;height:40px;background:var(--warn-soft);font-size:20px;">💰</div>
+            <div>
+              <h5 class="modal-title mb-0" style="font-family:var(--font-head);">Lunasi Hutang</h5>
+              <div class="text-muted" style="font-size:.78rem;" id="lunasi-subtitle">Pilih metode pembayaran</div>
+            </div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+
+        <div class="modal-body">
+          <div class="d-flex gap-2 mb-3">
+            <div class="pay-pill flex-fill text-center py-2 active" id="lpill-qris" onclick="selectLunasiMethod('qris')">
+              <i class="bi bi-qr-code d-block mb-1"></i>QRIS
+            </div>
+            <div class="pay-pill flex-fill text-center py-2" id="lpill-tunai" onclick="selectLunasiMethod('tunai')">
+              <i class="bi bi-cash-coin d-block mb-1"></i>Tunai
+            </div>
+          </div>
+          <div class="qris-box p-4 text-center">
+            <div class="text-uppercase fw-bold mb-2" style="font-size:.7rem;letter-spacing:1px;color:var(--brand-dark);">Total Hutang</div>
+            <div class="qris-amount" id="lunasi-nominal">Rp 0</div>
+          </div>
+        </div>
+
+        <div class="modal-footer border-0 pt-0 gap-2">
+          <button class="btn btn-outline-secondary rounded-2 fw-semibold flex-fill" data-bs-dismiss="modal">Batal</button>
+          <button class="btn btn-brand rounded-2 flex-fill" onclick="konfirmasiLunasi()">
+            <i class="bi bi-check-circle me-1"></i>Tandai Lunas
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ╔══════════════════════════════════════════════════╗
+       ║  MODAL: TAMBAH MENU                              ║
+       ╚══════════════════════════════════════════════════╝ -->
+  <div class="modal fade" id="modalTambahMenu" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content border-0 rounded-4 shadow">
+
+        <div class="modal-header border-0 pb-0">
+          <h5 class="modal-title" style="font-family:var(--font-head);">Tambah Menu Baru</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+
+        <div class="modal-body d-flex flex-column gap-3">
+          <div>
+            <label class="form-label fw-semibold" style="font-size:.8rem;">Nama Menu</label>
+            <input type="text" class="form-control" id="input-nama-menu"
+                   placeholder="Contoh: Seblak Komplit" style="border-color:#EDD5C5;" />
+          </div>
+          <div>
+            <label class="form-label fw-semibold" style="font-size:.8rem;">Harga (Rp)</label>
+            <input type="number" class="form-control" id="input-harga-menu"
+                   placeholder="25000" style="border-color:#EDD5C5;" />
+          </div>
+          <div>
+            <label class="form-label fw-semibold" style="font-size:.8rem;">Emoji / Ikon</label>
+            <input type="text" class="form-control" id="input-emoji-menu"
+                   placeholder="🍲" maxlength="2" style="font-size:1.5rem;border-color:#EDD5C5;" />
+          </div>
+        </div>
+
+        <div class="modal-footer border-0 pt-0 gap-2">
+          <button class="btn btn-outline-secondary rounded-2 fw-semibold flex-fill" data-bs-dismiss="modal">Batal</button>
+          <button class="btn btn-brand rounded-2 flex-fill" onclick="tambahMenu()">
+            <i class="bi bi-plus-lg me-1"></i>Simpan Menu
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ╔══════════════════════════════════════════════════╗
+       ║  SCRIPTS                                         ║
+       ╚══════════════════════════════════════════════════╝ -->
+
+  <!-- Bootstrap 5.3 JS Bundle (termasuk Popper) -->
+  <script
+    src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+    integrity="sha384-YvpcrYf0tY3lHB60NNkmXc4s9bIOgUxi8T/jzmkFFlNkVqSBW5EvqMRkLHlJMcUm"
+    crossorigin="anonymous"
+  ></script>
+
+  <!-- SweetAlert2 (popup konfirmasi) -->
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+  <!-- Chart.js (grafik omzet) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+
+  <!-- Axios (HTTP client untuk backend nanti) -->
+  <script src="https://cdn.jsdelivr.net/npm/axios@1.7.2/dist/axios.min.js"></script>
+
+  <!-- ── APP SCRIPTS (urutan penting!) ── -->
+  <script src="assets/js/storage.js"></script>   <!-- harus pertama -->
+  <script src="assets/js/menu.js"></script>
+  <script src="assets/js/cart.js"></script>
+  <script src="assets/js/payment.js"></script>
+  <script src="assets/js/hutang.js"></script>
+  <script src="assets/js/riwayat.js"></script>
+  <script src="assets/js/app.js"></script>       <!-- harus terakhir -->
+
+  <script>
+    /* ── ROUTER HALAMAN SEDERHANA (sementara di sini, nanti pindah ke app.js) ── */
+    document.querySelectorAll('[data-page]').forEach(link => {
+      link.addEventListener('click', e => {
+        e.preventDefault()
+        const target = link.dataset.page
+
+        // sembunyikan semua halaman
+        document.querySelectorAll('.app-page').forEach(p => p.classList.add('d-none'))
+        // tampilkan halaman tujuan
+        document.getElementById('page-' + target).classList.remove('d-none')
+
+        // update nav active
+        document.querySelectorAll('[data-page]').forEach(l => l.classList.remove('active'))
+        link.classList.add('active')
+      })
+    })
+
+    /* ── PAYMENT METHOD TOGGLE ── */
+    let payMethod = 'qris'
+    function selectPayMethod(m) {
+      payMethod = m
+      document.getElementById('pill-qris').classList.toggle('active', m === 'qris')
+      document.getElementById('pill-tunai').classList.toggle('active', m === 'tunai')
+    }
+    function selectLunasiMethod(m) {
+      document.getElementById('lpill-qris').classList.toggle('active', m === 'qris')
+      document.getElementById('lpill-tunai').classList.toggle('active', m === 'tunai')
+    }
+
+    /* ── HITUNG KEMBALIAN ── */
+    function hitungKembalian() {
+      const total = parseInt(document.getElementById('cart-total').dataset.raw || 0)
+      const bayar = parseInt(document.getElementById('input-uang').value || 0)
+      const kembalian = bayar - total
+      document.getElementById('kembalian-val').textContent =
+        'Rp ' + Math.max(0, kembalian).toLocaleString('id-ID')
+    }
+
+    /* ── PLACEHOLDER FUNCTIONS (akan diimplementasi di masing-masing .js) ── */
+    function clearCart()       { console.log('clearCart() → cart.js') }
+    function simpanHutang()    { console.log('simpanHutang() → hutang.js') }
+    function konfirmasiBayar() { console.log('konfirmasiBayar() → payment.js') }
+    function konfirmasiLunasi(){ console.log('konfirmasiLunasi() → hutang.js') }
+    function tambahMenu()      { console.log('tambahMenu() → menu.js') }
+    function exportCSV()       { console.log('exportCSV() → riwayat.js') }
+  </script>
+
+</body>
+</html>
